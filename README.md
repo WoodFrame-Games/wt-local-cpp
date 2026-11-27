@@ -32,6 +32,33 @@
 > Пакет `wtpayload` **не лежит в репозитории**: внутри данные игры/оригинального
 > лаунчера. Извлекайте его из своей копии exe через скрипт выше.
 
+## Сборка на Linux-сервере
+
+Да, Windows EXE спокойно кросс-компилируется:
+
+```
+sudo apt install mingw-w64 zip          # Debian/Ubuntu
+./build.sh
+```
+
+Получается `dist/WT-Local.exe` и `dist/WT-Local-win32.zip`.
+
+Через Docker (вообще не ставим компилятор на хост):
+
+```
+docker build -t wtlocal-build .
+docker run --rm -v "$PWD":/src -w /src wtlocal-build ./build.sh
+```
+
+Перед сборкой всё равно нужен `wtpayload/` из оригинального `.exe`
+(команды из раздела выше); в Docker-образе Python + pycryptodome уже есть,
+можно сделать всё внутри контейнера:
+
+```
+docker run --rm -v "$PWD":/src -w /src wtlocal-build \
+  sh -c 'python3 tools/extract_payload.py WT-Local.exe wtpayload && ./build.sh'
+```
+
 ## Флаги
 
 | Флаг | Назначение |
