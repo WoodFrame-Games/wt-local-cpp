@@ -8,6 +8,8 @@
 #include <wincrypt.h>
 #include <bcrypt.h>
 #include <shlwapi.h>
+#include <shlobj.h>
+#include <tlhelp32.h>
 #include <urlmon.h>
 #include <shellapi.h>
 
