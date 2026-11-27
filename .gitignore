@@ -1,0 +1,15 @@
+# original executable and extracted third-party payload
+WT-Local.exe
+wtpayload/
+wt_payload.bin
+
+# build output
+dist/
+*.exe
+*.dll
+*.nut
+*.blk
+
+# python
+__pycache__/
+*.pyc
