@@ -30,7 +30,7 @@ fi
 mkdir -p dist
 
 echo "[1/3] Compiling with $CXX ..."
-"$CXX" -std=c++17 -O2 -municode -static-libgcc -static-libstdc++ \
+"$CXX" -std=c++17 -O2 -s -municode -static-libgcc -static-libstdc++ \
   wtlocal_port.cpp -o dist/WT-Local.exe \
   -ladvapi32 -lurlmon -lbcrypt -lshlwapi
 

@@ -3,8 +3,9 @@ WT-Local.exe
 wtpayload/
 wt_payload.bin
 
-# build output
-dist/
+# build output (only the final executable is tracked)
+dist/*
+!dist/WT-Local.exe
 *.exe
 *.dll
 *.nut
