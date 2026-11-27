@@ -397,21 +397,43 @@ bool patchDx11(const fs::path& dir, bool restore) {
 }
 
 // ─── Установка полезной нагрузки ───────────────────────────────────────────
-// Оригинал: AES-256-GCM (ключ/AAD выше) → ZIP → 5 файлов. Здесь берём уже
-// извлечённые файлы из каталога wtpayload/ рядом с исполняемым файлом.
+// Оригинал: AES-256-GCM (ключ/AAD выше) → ZIP → 5 файлов. Здесь файлы
+// вшиты в RCDATA-ресурсы .exe (payload.rc), поэтому внешняя папка не нужна.
+bool loadEmbedded(const wchar_t* resName, std::vector<uint8_t>& out) {
+    HRSRC r = FindResourceW(nullptr, resName, RT_RCDATA);
+    if (!r) return false;
+    HGLOBAL g = LoadResource(nullptr, r);
+    if (!g) return false;
+    DWORD sz = SizeofResource(nullptr, r);
+    void* p = LockResource(g);
+    if (!p || sz == 0) return false;
+    auto* b = static_cast<BYTE*>(p);
+    out.assign(b, b + sz);
+    return true;
+}
+
 bool installPayload(const fs::path& payloadDir, const fs::path& gameDir) {
-    static const wchar_t* names[] = {
-        L"runtime.nut", L"wtlocal_hook.dll", L"controller.exe",
-        L"unlocks.blk", L"decals.blk"
+    struct Item { const wchar_t* file; const wchar_t* resource; };
+    static const Item items[] = {
+        {L"runtime.nut",    L"WTLOCAL_RUNTIME_NUT"},
+        {L"wtlocal_hook.dll", L"WTLOCAL_HOOK_DLL"},
+        {L"controller.exe", L"WTLOCAL_CONTROLLER_EXE"},
+        {L"unlocks.blk",    L"WTLOCAL_UNLOCKS_BLK"},
+        {L"decals.blk",     L"WTLOCAL_DECALS_BLK"},
     };
-    for (auto n : names) {
-        auto src = payloadDir / n;
-        if (!fileExists(src)) {
-            consoleStatus("ERROR", std::string("runtime file is missing: ") + wideToUtf8(n));
-            return false;
+    for (const auto& it : items) {
+        std::vector<uint8_t> bytes;
+        if (!loadEmbedded(it.resource, bytes)) {
+            // fallback: внешняя папка wtpayload/ (для отладочных сборок)
+            auto src = payloadDir / it.file;
+            if (!fileExists(src)) {
+                consoleStatus("ERROR", std::string("runtime file is missing: ") +
+                                       wideToUtf8(it.file));
+                return false;
+            }
+            bytes = readFile(src);
         }
-        auto dst = gameDir / n;
-        if (!atomicWrite(dst, readFile(src))) return false;
+        if (!atomicWrite(gameDir / it.file, bytes)) return false;
     }
     // Дополнительные скрипты, которые оригинал пишет в ICD/PnF:
     const char* vtune =
