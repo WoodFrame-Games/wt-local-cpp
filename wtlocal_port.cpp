@@ -17,6 +17,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -423,24 +424,31 @@ void watchHangarPosition(const fs::path& outDir, std::atomic<bool>& stop) {
     }
 }
 
+
+int failWithPause(const std::string& msg) {
+    consoleStatus("FATAL", msg);
+    std::cout << "Press Enter to close.\n";
+    std::string dummy;
+    std::getline(std::cin, dummy);
+    return 1;
+}
+
 // ─── Главный сценарий (main.run) ───────────────────────────────────────────
 int runLauncher(int argc, wchar_t** argv) {
     consoleHeading("War Thunder Legacy — WT Local");
     std::string err;
     auto opts = parseArgs(argc, argv, err);
-    if (!opts) { consoleStatus("FATAL", err); return 1; }
+    if (!opts) return failWithPause(err);
 
     auto gameDir = discoverGame(*opts, err);
-    if (gameDir.empty()) { consoleStatus("FATAL", err); return 1; }
+    if (gameDir.empty()) return failWithPause(err);
 
     HANDLE mutex = nullptr;
     if (!lockLauncher(gameDir, mutex)) {
-        consoleStatus("FATAL", "could not lock this installation / WT Local is already running");
-        return 1;
+        return failWithPause("could not lock this installation / WT Local is already running");
     }
     if (runningAces()) {
-        consoleStatus("WARN", "close the running War Thunder client before starting WT Local");
-        return 1;
+        return failWithPause("close the running War Thunder client before starting WT Local");
     }
 
     fs::path payloadDir = fs::path(argv[0]).parent_path() / L"wtpayload";
@@ -452,7 +460,7 @@ int runLauncher(int argc, wchar_t** argv) {
     backupBoot(gameDir, {L"runtime.nut", L"wtlocal_hook.dll", L"controller.exe",
                          L"unlocks.blk", L"decals.blk", L"profile.blk"});
 
-    if (!installPayload(payloadDir, gameDir)) return 1;
+    if (!installPayload(payloadDir, gameDir)) return failWithPause("failed to install runtime payload");
 
     consoleStatus("READY", "Starting local session.");
     consoleStatus("INPUT", "Press Enter when the game login screen is visible.");
@@ -488,4 +496,10 @@ int runLauncher(int argc, wchar_t** argv) {
 
 } // namespace wtlocal
 
-int wmain(int argc, wchar_t** argv) { return wtlocal::runLauncher(argc, argv); }
+int wmain(int argc, wchar_t** argv) {
+    try { return wtlocal::runLauncher(argc, argv); }
+    catch (const std::exception& e) {
+        return wtlocal::failWithPause(std::string("fatal exception: ") + e.what());
+    }
+    catch (...) { return wtlocal::failWithPause("fatal unknown exception"); }
+}

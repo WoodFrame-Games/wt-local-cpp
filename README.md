@@ -26,8 +26,9 @@
    pip install pycryptodome
    python tools\extract_payload.py WT-Local.exe wtpayload
    ```
-3. Двойной клик по **`build.bat`** → получается `dist\WT-Local.exe`
-   вместе с папкой `dist\wtpayload`.
+3. Двойной клик по **`build.bat`** → получается два варианта:
+   `dist\WT-Local.exe` (**32‑битный, работает на Win7**) и
+   `dist\WT-Local-x64.exe` (64‑битный), вместе с папкой `dist\wtpayload`.
 
 > Пакет `wtpayload` **не лежит в репозитории**: внутри данные игры/оригинального
 > лаунчера. Извлекайте его из своей копии exe через скрипт выше.
@@ -41,7 +42,7 @@ sudo apt install mingw-w64 zip          # Debian/Ubuntu
 ./build.sh
 ```
 
-Получается `dist/WT-Local.exe` и `dist/WT-Local-win32.zip`.
+Получается `dist/WT-Local.exe` (x86) и `dist/WT-Local-x64.exe` (x86‑64).
 
 Через Docker (вообще не ставим компилятор на хост):
 
