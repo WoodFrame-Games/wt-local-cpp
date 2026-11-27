@@ -358,13 +358,13 @@ bool patchDx11(const fs::path& dir, bool restore) {
     if (raw.empty()) return false;
     std::string s(raw.begin(), raw.end());
     const std::regex reDriver(
-        R"((?m)^([\t ]*driver:t[\t ]*=[\t ]*)"[^"\r\n]*"([\t ]*\r?)$)");
+        R"RX((?m)^([\t ]*driver:t[\t ]*=[\t ]*)"[^"\r\n]*"([\t ]*\r?)$)RX");
     const std::regex reRenderer(
-        R"((?m)^([\t ]*renderer2:t[\t ]*=[\t ]*)"[^"\r\n]*"([\t ]*\r?)$)");
+        R"RX((?m)^([\t ]*renderer2:t[\t ]*=[\t ]*)"[^"\r\n]*"([\t ]*\r?)$)RX");
     const std::regex reScaleLow(
-        R"((?m)^([\t ]*fxTexScale:r[\t ]*=[\t ]*)(0\.[0-9]+)([\t ]*\r?)$)");
+        R"RX((?m)^([\t ]*fxTexScale:r[\t ]*=[\t ]*)(0\.[0-9]+)([\t ]*\r?)$)RX");
     const std::regex reScaleHigh(
-        R"((?m)^([\t ]*fxTexScale:r[\t ]*=[\t ]*)(1(?:\.0+)?|0\.[6-9][0-9]*|0\.5[0-9]*[1-9][0-9]*)([\t ]*\r?)$)");
+        R"RX((?m)^([\t ]*fxTexScale:r[\t ]*=[\t ]*)(1(?:\.0+)?|0\.[6-9][0-9]*|0\.5[0-9]*[1-9][0-9]*)([\t ]*\r?)$)RX");
     if (restore) {
         s = std::regex_replace(s, reDriver, "$1\"dx9\"$2");
         s = std::regex_replace(s, reRenderer, "$1\"direct3d9\"$2");
