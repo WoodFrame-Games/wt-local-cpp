@@ -203,7 +203,7 @@ bool checkClient(const fs::path& gameDir, std::string& err) {
     return true;
 }
 
-fs::path discoverGame(const Options& o, std::string& err) {
+fs::path discoverGame(const Options& o, const fs::path& selfPath, std::string& err) {
     if (o.gameDir != fs::path()) {
         fs::path p = o.gameDir;
         if (p.filename() == kExeName) p = p.parent_path();
@@ -230,6 +230,15 @@ fs::path discoverGame(const Options& o, std::string& err) {
 
     consoleStatus("SCAN", "Searching for the original game client.");
     std::vector<fs::path> candidates;
+    // 1) папка самого лаунчера и её родители — типичный случай, когда
+    //    exe просто положили в папку игры (как на скриншоте: .../legacy/).
+    fs::path selfDir = selfPath.parent_path();
+    for (int i = 0; i < 4 && !selfDir.empty(); ++i) {
+        candidates.push_back(selfDir);
+        selfDir = selfDir.parent_path();
+    }
+    std::error_code cwdEc;
+    candidates.push_back(fs::current_path(cwdEc));
     // Аналог main.readRegistryOutput(): в оригинале используется `reg.exe /s`.
     for (auto root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
         for (auto sub : {L"Software\\Gaijin\\WarThunder",
@@ -254,17 +263,24 @@ fs::path discoverGame(const Options& o, std::string& err) {
         }
     }
 
-    int unavailable = 0;
+    fs::path fallback;
+    std::string lastErr;
     for (const auto& c : candidates) {
         fs::path exe;
         if (findAcesRecursive(c, exe)) {
             auto dir = exe.parent_path();
-            if (checkClient(dir, err)) {
-                consoleStatus("OK", "Game client found.");
+            std::string clientErr;
+            if (checkClient(dir, clientErr)) {
+                consoleStatus("OK", "Game client found: " + wideToUtf8(dir.wstring()));
                 return dir;
             }
+            if (fallback.empty()) { fallback = dir; lastErr = clientErr; }
         }
-        ++unavailable;
+    }
+    if (!fallback.empty()) {
+        consoleStatus("WARN", "client check failed (" + lastErr + "); using " +
+                              wideToUtf8(fallback.wstring()));
+        return fallback;
     }
     err = "original War Thunder 1.43.7.55 not found; launch with the game directory as an argument";
     return {};
@@ -440,7 +456,7 @@ int runLauncher(int argc, wchar_t** argv) {
     auto opts = parseArgs(argc, argv, err);
     if (!opts) return failWithPause(err);
 
-    auto gameDir = discoverGame(*opts, err);
+    auto gameDir = discoverGame(*opts, fs::path(argv[0]), err);
     if (gameDir.empty()) return failWithPause(err);
 
     HANDLE mutex = nullptr;
