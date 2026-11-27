@@ -10,7 +10,6 @@ dist/*
 *.nut
 *.blk
 !dist/WT-Local.exe
-!dist/WT-Local-win32.zip
 
 # python
 __pycache__/
