@@ -3,13 +3,14 @@ WT-Local.exe
 wtpayload/
 wt_payload.bin
 
-# build output (only the final executable is tracked)
+# build output (only final release artifacts are tracked)
 dist/*
-!dist/WT-Local.exe
 *.exe
 *.dll
 *.nut
 *.blk
+!dist/WT-Local.exe
+!dist/WT-Local-win32.zip
 
 # python
 __pycache__/
