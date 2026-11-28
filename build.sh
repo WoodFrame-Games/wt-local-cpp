@@ -8,7 +8,8 @@ CXX32="${CXX32:-i686-w64-mingw32-g++}"
 CXX64="${CXX64:-x86_64-w64-mingw32-g++}"
 WR32="${WR32:-i686-w64-mingw32-windres}"
 WR64="${WR64:-x86_64-w64-mingw32-windres}"
-FLAGS="-std=c++17 -O2 -s -municode -static-libgcc -static-libstdc++"
+# -static avoids libwinpthread-1.dll, which is absent on a clean Windows 7.
+FLAGS="-std=c++17 -O2 -s -municode -static -static-libgcc -static-libstdc++ -Wl,--major-os-version,6 -Wl,--minor-os-version,1 -Wl,--major-subsystem-version,6 -Wl,--minor-subsystem-version,1"
 LIBS="-ladvapi32 -lurlmon -lbcrypt -lshlwapi -lcrypt32 -lole32"
 
 for tool in "$CXX32" "$CXX64" "$WR32" "$WR64"; do

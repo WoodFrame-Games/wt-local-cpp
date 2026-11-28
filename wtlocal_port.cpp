@@ -38,6 +38,8 @@ namespace wtlocal {
 // ─── Константы, извлечённые из бинарника ───────────────────────────────────
 constexpr const char* kExpectedVromfsSha =
     "fa5e8a523269a1c5dec7ee1f83adba3be6a90a03a094b1317ea088f90018ef3e";
+constexpr const char* kExpectedAcesSha =
+    "53633aca01724ddcdfd1c718ba107ecea061ff1711a4bdc3ba1f5ecb336733ae";
 constexpr const char* kAesKeyHex =
     "27dfbd337feb351829f494e40e3cdbedd189a109f0f57b8fb20a4261938dcb56";
 constexpr const char* kAesAad = "WTLocal package 41";       // 18 байт
@@ -109,7 +111,7 @@ void consoleStatus(const char* tag, const std::string& msg) {
     else if (std::string(tag) == "WARN") color = "33";
     else if (std::string(tag) == "OK" || tag == "READY") color = "32";
     else if (std::string(tag) == "INPUT") color = "36";
-    if (noColor) std::cout << "  [" << tag << "] " << msg << "\n";
+    if (noColor || !*color) std::cout << "  [" << tag << "] " << msg << "\n";
     else std::cout << "  \033[" << color << "m" << tag << "\033[0m  " << msg << "\n";
 }
 void consoleHeading(const std::string& title) { std::cout << title << "\n"; }
@@ -191,14 +193,27 @@ std::string sha256File(const fs::path& p) {
 }
 
 bool checkClient(const fs::path& gameDir, std::string& err) {
-    fs::path f = gameDir / L"cache" / L"binary" / L"gui.vromfs.bin";
-    if (!fileExists(f)) {
-        err = "original 1.43.7.55 game file missing: " + wideToUtf8(f.wstring());
-        return false;
-    }
-    if (sha256File(f) != kExpectedVromfsSha) {
-        err = wideToUtf8(f.wstring()) + " does not match the original 1.43.7.55 client";
-        return false;
+    struct Check { const wchar_t* rel; const char* sha; };
+    static const Check checks[] = {
+        {L"aces.exe", kExpectedAcesSha},
+        {L"cache/binary/gui.vromfs.bin", kExpectedVromfsSha},
+    };
+    for (const auto& c : checks) {
+        fs::path f = gameDir;
+        // path components are slash-separated here; filesystem accepts '/' on Windows
+        for (const wchar_t* p = c.rel; *p;) {
+            const wchar_t* next = wcschr(p, L'/');
+            f /= next ? std::wstring(p, next) : std::wstring(p);
+            p = next ? next + 1 : p + wcslen(p);
+        }
+        if (!fileExists(f)) {
+            err = "original 1.43.7.55 game file missing: " + wideToUtf8(f.wstring());
+            return false;
+        }
+        if (sha256File(f) != c.sha) {
+            err = wideToUtf8(f.wstring()) + " does not match the original 1.43.7.55 client";
+            return false;
+        }
     }
     return true;
 }
@@ -303,6 +318,41 @@ bool atomicWrite(const fs::path& dst, const std::vector<uint8_t>& data) {
     return MoveFileExW(tmp, dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 }
 
+bool ensureDir(const fs::path& dir) {
+    std::error_code ec;
+    if (fs::exists(dir, ec)) return fs::is_directory(dir, ec);
+    return fs::create_directories(dir, ec) || (!ec && fs::exists(dir, ec));
+}
+
+bool writeIfChanged(const fs::path& dst, const std::vector<uint8_t>& data) {
+    if (!ensureDir(dst.parent_path())) return false;
+    auto old = readFile(dst);
+    if (old == data && fileExists(dst)) return true;
+    return atomicWrite(dst, data);
+}
+
+// gamePath() из оригинала: короткий путь, '/' вместо '\\', кавычки экранируются,
+// результат уже заключён в кавычки — готовый литерал для Squirrel.
+std::string squirrelPath(const fs::path& dir, const wchar_t* name) {
+    fs::path full = dir / name;
+    std::wstring p = full.wstring();
+    std::wstring shortPath(MAX_PATH * 2, L'\0');
+    DWORD n = GetShortPathNameW(p.c_str(), shortPath.data(), (DWORD)shortPath.size());
+    if (n > 0 && n < shortPath.size()) {
+        shortPath.resize(n);
+        p = shortPath;
+    }
+    std::string s = wideToUtf8(p);
+    std::replace(s.begin(), s.end(), '\\', '/');
+    std::string quoted = "\"";
+    for (char c : s) {
+        if (c == '"') quoted += "\\\"";
+        else quoted += c;
+    }
+    quoted += '"';
+    return quoted;
+}
+
 // ─── DPAPI (main.transformDPAPI) ───────────────────────────────────────────
 std::vector<uint8_t> dpapiTransform(const std::vector<uint8_t>& in, bool encrypt) {
     DATA_BLOB inBlob{(DWORD)in.size(), const_cast<BYTE*>(in.data())};
@@ -321,9 +371,14 @@ std::vector<uint8_t> dpapiTransform(const std::vector<uint8_t>& in, bool encrypt
 
 // ─── Блокировка и проверка процессов ───────────────────────────────────────
 std::wstring mutexName(const fs::path& gameDir) {
-    std::hash<std::wstring> h;
+    // hash/fnv.New32a от нормализованного нижнего регистра пути (как в Go-оригинале)
+    uint32_t h = 2166136261u;
+    for (wchar_t wc : lower(gameDir.wstring())) {
+        std::string ch = wideToUtf8(std::wstring(1, wc));
+        for (unsigned char b : ch) { h ^= b; h *= 16777619u; }
+    }
     wchar_t buf[64];
-    swprintf(buf, 64, L"Local\\WTLocal-41-%08x", (unsigned)h(lower(gameDir.wstring())));
+    swprintf(buf, 64, L"Local\\WTLocal-41-%08x", h);
     return buf;
 }
 bool lockLauncher(const fs::path& gameDir, HANDLE& outMutex) {
@@ -412,7 +467,7 @@ bool loadEmbedded(const wchar_t* resName, std::vector<uint8_t>& out) {
     return true;
 }
 
-bool installPayload(const fs::path& payloadDir, const fs::path& gameDir) {
+bool installPayload(const fs::path& payloadDir, const fs::path& gameDir, const Options& opts) {
     struct Item { const wchar_t* file; const wchar_t* resource; };
     static const Item items[] = {
         {L"runtime.nut",    L"WTLOCAL_RUNTIME_NUT"},
@@ -421,6 +476,7 @@ bool installPayload(const fs::path& payloadDir, const fs::path& gameDir) {
         {L"unlocks.blk",    L"WTLOCAL_UNLOCKS_BLK"},
         {L"decals.blk",     L"WTLOCAL_DECALS_BLK"},
     };
+    std::vector<uint8_t> hookBytes;
     for (const auto& it : items) {
         std::vector<uint8_t> bytes;
         if (!loadEmbedded(it.resource, bytes)) {
@@ -433,20 +489,59 @@ bool installPayload(const fs::path& payloadDir, const fs::path& gameDir) {
             }
             bytes = readFile(src);
         }
-        if (!atomicWrite(gameDir / it.file, bytes)) return false;
+        if (wcscmp(it.file, L"wtlocal_hook.dll") == 0) hookBytes = bytes;
+        if (!writeIfChanged(gameDir / it.file, bytes)) return false;
     }
-    // Дополнительные скрипты, которые оригинал пишет в ICD/PnF:
-    const char* vtune =
-        "::wt_local_verbose <- %t\n";
-    const char* session =
-        "::wt_local_session_save <- %s\n"
-        "local path = %s\nlocal package = null\n"
-        "try { package = ::loadfile(path) } catch (error) {}\n"
-        "if (typeof package == \"function\") package.call(::getroottable())\n"
-        "else ::dagor.includeOnce(path)\n";
-    atomicWrite(gameDir / L"WTLocal" / L"verbose.nut", {vtune, vtune + strlen(vtune)});
-    atomicWrite(gameDir / L"WTLocal" / L"session_save.nut", {session, session + strlen(session)});
-    return true;
+
+    // Контроллер ищет WTLocal/wtlocal_hook.dll, WTLocal/run_hangar.nut и
+    // WTLocal/boot.ready относительно своего каталога (каталога игры).
+    const fs::path wtDir = gameDir / L"WTLocal";
+    if (!ensureDir(wtDir)) return false;
+    if (!writeIfChanged(wtDir / L"wtlocal_hook.dll", hookBytes)) return false;
+    if (!writeIfChanged(wtDir / L"controller.exe",
+                        [] { std::vector<uint8_t> b; loadEmbedded(L"WTLOCAL_CONTROLLER_EXE", b); return b; }()))
+        return false;
+    const std::vector<uint8_t> ready{1};
+    if (!writeIfChanged(wtDir / L"boot.ready", ready)) return false;
+
+    // Точная конструкция run_hangar.nut из main.run: флаги и два short-path.
+    std::string script;
+    script += "::wt_local_verbose <- ";
+    script += opts.verbose ? "true" : "false";
+    script += "\n::wt_local_session_save <- ";
+    script += squirrelPath(gameDir, L"profile.blk");
+    script += "\nlocal path = ";
+    script += squirrelPath(gameDir, L"runtime.nut");
+    script += "\nlocal package = null\n"
+              "try { package = ::loadfile(path) } catch (error) {}\n"
+              "if (typeof package == \"function\") package.call(::getroottable())\n"
+              "else ::dagor.includeOnce(path)\n";
+    if (opts.richCareer) script += "::wt_local_rich_career <- true\n";
+    return writeIfChanged(wtDir / L"run_hangar.nut", {script.begin(), script.end()});
+}
+
+// Сохранения: DPAPI-контейнер в LOCALAPPDATA <-> открытый profile.blk в игре.
+fs::path protectedSavePath(const Options& opts) {
+    std::wstring base = env(L"LOCALAPPDATA");
+    if (base.empty()) return {};
+    fs::path dir = fs::path(base) / L"WTLocal";
+    return dir / (opts.richCareer ? L"session-rich" : L"session");
+}
+
+void restoreSaves(const fs::path& gameDir, const Options& opts) {
+    fs::path protectedFile = protectedSavePath(opts);
+    if (protectedFile.empty() || !fileExists(protectedFile)) return;
+    auto plain = dpapiTransform(readFile(protectedFile), false);
+    if (!plain.empty()) writeIfChanged(gameDir / L"profile.blk", plain);
+}
+
+void syncSaves(const fs::path& gameDir, const Options& opts) {
+    fs::path protectedFile = protectedSavePath(opts);
+    if (protectedFile.empty()) return;
+    auto plain = readFile(gameDir / L"profile.blk");
+    if (plain.empty()) return;
+    auto protectedData = dpapiTransform(plain, true);
+    if (!protectedData.empty()) writeIfChanged(protectedFile, protectedData);
 }
 
 // ─── Наблюдение за ангаром (main.watchHangarPosition) ──────────────────────
@@ -498,7 +593,8 @@ int runLauncher(int argc, wchar_t** argv) {
     backupBoot(gameDir, {L"runtime.nut", L"wtlocal_hook.dll", L"controller.exe",
                          L"unlocks.blk", L"decals.blk", L"profile.blk"});
 
-    if (!installPayload(payloadDir, gameDir)) return failWithPause("failed to install runtime payload");
+    restoreSaves(gameDir, *opts);
+    if (!installPayload(payloadDir, gameDir, *opts)) return failWithPause("failed to install runtime payload");
 
     consoleStatus("READY", "Starting local session.");
     consoleStatus("INPUT", "Press Enter when the game login screen is visible.");
@@ -525,6 +621,7 @@ int runLauncher(int argc, wchar_t** argv) {
     stop = true;
     watcher.join();
 
+    syncSaves(gameDir, *opts);
     consoleStatus("OK", "Session closed.");
     if (mutex) { ReleaseMutex(mutex); CloseHandle(mutex); }
     std::cout << "Press Enter to close.\n";

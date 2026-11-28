@@ -7,3 +7,5 @@ WTLOCAL_HOOK_DLL      RCDATA "wtpayload/wtlocal_hook.dll"
 WTLOCAL_CONTROLLER_EXE RCDATA "wtpayload/controller.exe"
 WTLOCAL_UNLOCKS_BLK   RCDATA "wtpayload/unlocks.blk"
 WTLOCAL_DECALS_BLK    RCDATA "wtpayload/decals.blk"
+
+1 RT_MANIFEST "app.manifest"

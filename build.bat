@@ -38,7 +38,9 @@ if not exist "wtpayload" (
 
 if not exist "dist" mkdir dist
 
-set FLAGS=-std=c++17 -O2 -s -municode -static-libgcc -static-libstdc++
+rem -static is required: std::thread otherwise pulls libwinpthread-1.dll,
+rem which is not present on a clean Windows 7 and gives 0xC0000139 at startup.
+set FLAGS=-std=c++17 -O2 -s -municode -static -static-libgcc -static-libstdc++ -Wl,--major-os-version,6 -Wl,--minor-os-version,1 -Wl,--major-subsystem-version,6 -Wl,--minor-subsystem-version,1
 set LIBS=-ladvapi32 -lurlmon -lbcrypt -lshlwapi -lcrypt32 -lole32
 
 echo [1/5] Compiling embedded payload resources ...
